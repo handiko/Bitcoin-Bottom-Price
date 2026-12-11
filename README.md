@@ -279,21 +279,67 @@ In 2018 and 2022 the first crash low was not the final low. Price came back and 
 
 ---
 
-## 11. Risk Management for Leveraged Positions
+## 11. Risk Management for My Leveraged Position
 
-I use Aave and Hyperliquid to increase my exposure. The main risk near a bottom is not getting the zone wrong. It is getting liquidated on the last 10–15% wick. My rule is to **keep liquidation prices below the Scenario C range: under about $33,000 for BTC.**
+### 11.1 How my position is built
 
-**Aave (BTC collateral, borrowing stablecoins).** Liquidation happens when BTC price × amount of BTC × liquidation threshold falls to the size of the debt.
+I don't hold any perpetual futures. My leverage comes from a single loop on a lending market:
 
-> Example with 1 BTC of collateral and an assumed liquidation threshold of 0.78 (check the real figure for the market you use):
-> Maximum debt that survives $33,000 = $33,000 × 0.78 ≈ **$25,700**
-> That is a loan-to-value of 25,700 ÷ 46,680 ≈ **55% at today's price**. Staying under 55% LTV keeps me alive through Scenario C.
+1. I supply **BTC and HYPE as collateral**.
+2. I borrow **USDC** against them.
+3. I use the USDC to buy **more BTC and HYPE**.
+4. I resupply what I bought as extra collateral.
 
-**Hyperliquid (BTC perpetual long).** The distance to liquidation is roughly 1 ÷ leverage, minus the maintenance margin.
+I do this loop **once only**, never repeatedly. As a result:
 
-> Surviving a drop from $46,680 to $33,000 is a 29% move. With about 1.25% maintenance margin, that means leverage of **no more than about 3x**. Isolated margin with a buffer is safer than cross margin.
+- Every dollar of the loan is backed by BTC or HYPE, and the coins I bought are themselves collateral.
+- Exposure rises to about **1.4x** if I borrow 40% of my starting collateral: (1 + 0.40) ÷ 1.
+- What matters is the **health factor** of the whole basket, not a single liquidation price.
 
-**Entries.** I would scale in at **$41,000, $38,000 and $36,000** rather than buying all at once. That way I get a reasonable average cost whether the result is Scenario A, B or C, and I still have funds left if the market drops further.
+(I used the HYPE/BTC chart only as a reference while working on this. It is not part of the position.)
+
+### 11.2 The health factor formula
+
+> Health factor (HF) = (BTC collateral value × LT<sub>BTC</sub> + HYPE collateral value × LT<sub>HYPE</sub>) ÷ USDC debt
+> I am liquidated when HF falls **below 1.0**.
+
+LT is the liquidation threshold. The debt is in USDC, so it does not shrink when prices fall. Every drop in BTC or HYPE pushes HF straight down.
+
+### 11.3 Worked example (illustrative numbers)
+
+The amounts below are examples. Before acting I swap in my real balances and the actual thresholds of my market.
+
+- **Starting collateral:** $10,000, split 50/50 between BTC and HYPE
+- **Loan:** $4,000 USDC (40% of starting collateral), spent 50/50 on BTC and HYPE and resupplied
+- **After the loop:** $14,000 of collateral ($7,000 BTC + $7,000 HYPE) against $4,000 of debt
+- **Assumed thresholds:** LT<sub>BTC</sub> = 0.78 and LT<sub>HYPE</sub> = 0.70. HYPE usually gets the lower threshold because it is more volatile and has less liquidity.
+- **HF today:** (7,000 × 0.78 + 7,000 × 0.70) ÷ 4,000 = **2.59**
+
+I stress-tested this against my scenarios. For HYPE I used two paths:
+
+- **Beta path:** HYPE follows BTC with a beta of about **0.75**, the ratio seen in the latest sell-off.
+- **HYPE-specific crash:** HYPE repeats its own past −65% to −73% drawdowns from its ~$97.7 high, which lands at **$26–34** regardless of BTC.
+
+| Stress case | BTC | HYPE | Collateral value | Health factor |
+|---|---|---|---|---|
+| Today | $46,680 | $59.29 | $14,000 | **2.59** |
+| Central bottom (beta path) | $38,000 | $50.8 | $11,697 | **2.16** |
+| Bottom of zone (beta path) | $36,000 | $48.8 | $11,159 | **2.06** |
+| Scenario C tail (beta path) | $33,000 | $45.7 | $10,345 | **1.91** |
+| Scenario C tail + HYPE-specific crash | $33,000 | $26.4 | $8,065 | **1.51** |
+
+What it would take to be liquidated with these numbers:
+
+- **Both coins falling by the same percentage:** a 61% drop, to about **BTC $18,000 / HYPE $22.9**.
+- **HYPE following BTC on the beta path:** BTC would need to reach about **$15,700**, with HYPE near $26.
+
+### 11.4 My rules
+
+- **Keep HF at 1.5 or higher in the worst case.** The worst case here is BTC at $33,000 with HYPE crashing to $26.4. Under these assumptions that limits the single loop to borrowing **about 40% of my starting collateral**. That is the position in the example, and it ends at HF 1.51. Borrowing about 76% would be the point where HF hits exactly 1.0 in that stress, which is far too close.
+- **HYPE is the weak link.** It has the lower liquidation threshold and the fatter downside tail. In the worst row of the table, HYPE does most of the damage. If I want more room, I tilt the loop's purchases toward BTC rather than borrowing less.
+- **Defend by repaying, not by adding collateral.** If HF falls toward **1.6**, I repay part of the USDC loan. Adding more BTC or HYPE as collateral would only add more of the same asset that is already falling.
+- **No second loop near the bottom.** The loop stays a single loop. If I want to buy at **$41,000, $38,000 and $36,000**, I use spare cash and supply it as new collateral. That raises HF instead of lowering it.
+- **Borrowing cost.** USDC borrow rates can jump during market stress. If the loop's interest cost rises above what I expect from holding the position, I unwind part of it.
 
 ---
 
@@ -333,8 +379,10 @@ I use Aave and Hyperliquid to increase my exposure. The main risk near a bottom 
 - AVIV = Price ÷ True Market Mean
 - MVRV-floor bottom = Realised Price × (1 − drift) × historical MVRV low
 - Drawdown bottom = cycle high × (1 − drawdown)
-- Aave liquidation: debt = collateral value × liquidation threshold
-- Approximate perpetual liquidation distance ≈ 1 ÷ leverage − maintenance margin
+- Health factor = Σ(collateral value × liquidation threshold) ÷ USDC debt; liquidation when HF < 1
+- Single-loop exposure = (starting collateral + loan) ÷ starting collateral
+- Maximum loan for a target HF under stress = X ÷ (target HF − X) × starting collateral, where X = Σ(weight × LT × stressed price ÷ today’s price)
+- HYPE beta path: HYPE price = 59.29 × (BTC price ÷ 46,680)<sup>0.75</sup>
 
 ## Appendix C: Figure Sources
 
