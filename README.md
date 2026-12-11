@@ -283,7 +283,7 @@ In 2018 and 2022 the first crash low was not the final low. Price came back and 
 
 ### 11.1 How my position is built
 
-I don't hold any perpetual futures. My leverage comes from a single loop on a lending market:
+I don't hold any perpetual futures. My leverage comes from a single loop using **Hyperliquid's native lending** (manual borrows):
 
 1. I supply **BTC and HYPE as collateral**.
 2. I borrow **USDC** against them.
@@ -298,22 +298,35 @@ I do this loop **once only**, never repeatedly. As a result:
 
 (I used the HYPE/BTC chart only as a reference while working on this. It is not part of the position.)
 
-### 11.2 The health factor formula
+### 11.2 Hyperliquid's parameters and the health factor
 
-> Health factor (HF) = (BTC collateral value × LT<sub>BTC</sub> + HYPE collateral value × LT<sub>HYPE</sub>) ÷ USDC debt
-> I am liquidated when HF falls **below 1.0**.
+Hyperliquid sets two different numbers for each collateral asset:
 
-LT is the liquidation threshold. The debt is in USDC, so it does not shrink when prices fall. Every drop in BTC or HYPE pushes HF straight down.
+- **LTV** decides how much I can **borrow**.
+- **Liquidation threshold** decides when I get **liquidated**.
 
-### 11.3 Worked example (illustrative numbers)
+The health factor uses the liquidation threshold, not the LTV.
 
-The amounts below are examples. Before acting I swap in my real balances and the actual thresholds of my market.
+| Collateral | LTV (borrowing limit) | Partial liquidation threshold | Full liquidation threshold |
+|---|---|---|---|
+| BTC | 50% | 75% | ~83.3% |
+| HYPE | 65% | 82.5% | ~88.3% |
 
-- **Starting collateral:** $10,000, split 50/50 between BTC and HYPE
-- **Loan:** $4,000 USDC (40% of starting collateral), spent 50/50 on BTC and HYPE and resupplied
+*Source: Hyperliquid documentation and launch coverage (manual borrows went live on 18 September 2026). The full liquidation threshold is LTV + ⅔ × (1 − LTV). These parameters can change, so I check the app before acting.*
+
+> Health factor (HF) = (BTC collateral value × 0.75 + HYPE collateral value × 0.825) ÷ USDC debt
+> **Partial liquidation** starts when HF falls below 1.0.
+
+Unlike many lending markets, Hyperliquid gives **HYPE the higher LTV and the higher threshold**: it treats HYPE as the safer collateral of the two. The debt is in USDC, so it does not shrink when prices fall. Every drop in BTC or HYPE pushes HF straight down.
+
+### 11.3 Worked example (illustrative balances)
+
+The balances below are examples; the thresholds are Hyperliquid's real ones. Before acting I swap in my actual balances.
+
+- **Starting collateral:** $10,000, split 50/50 between BTC and HYPE. That gives a borrowing limit of $5,000 × 0.50 + $5,000 × 0.65 = **$5,750**.
+- **Loan:** $4,000 USDC (40% of starting collateral, inside the $5,750 limit), spent 50/50 on BTC and HYPE and resupplied
 - **After the loop:** $14,000 of collateral ($7,000 BTC + $7,000 HYPE) against $4,000 of debt
-- **Assumed thresholds:** LT<sub>BTC</sub> = 0.78 and LT<sub>HYPE</sub> = 0.70. HYPE usually gets the lower threshold because it is more volatile and has less liquidity.
-- **HF today:** (7,000 × 0.78 + 7,000 × 0.70) ÷ 4,000 = **2.59**
+- **HF today:** (7,000 × 0.75 + 7,000 × 0.825) ÷ 4,000 = **2.76**
 
 I stress-tested this against my scenarios. For HYPE I used two paths:
 
@@ -322,24 +335,26 @@ I stress-tested this against my scenarios. For HYPE I used two paths:
 
 | Stress case | BTC | HYPE | Collateral value | Health factor |
 |---|---|---|---|---|
-| Today | $46,680 | $59.29 | $14,000 | **2.59** |
-| Central bottom (beta path) | $38,000 | $50.8 | $11,697 | **2.16** |
-| Bottom of zone (beta path) | $36,000 | $48.8 | $11,159 | **2.06** |
-| Scenario C tail (beta path) | $33,000 | $45.7 | $10,345 | **1.91** |
-| Scenario C tail + HYPE-specific crash | $33,000 | $26.4 | $8,065 | **1.51** |
+| Today | $46,680 | $59.29 | $14,000 | **2.76** |
+| Central bottom (beta path) | $38,000 | $50.8 | $11,697 | **2.31** |
+| Bottom of zone (beta path) | $36,000 | $48.8 | $11,159 | **2.20** |
+| Scenario C tail (beta path) | $33,000 | $45.7 | $10,345 | **2.04** |
+| Scenario C tail + HYPE-specific crash | $33,000 | $26.4 | $8,065 | **1.57** |
 
-What it would take to be liquidated with these numbers:
+What it would take to trigger partial liquidation with these numbers:
 
-- **Both coins falling by the same percentage:** a 61% drop, to about **BTC $18,000 / HYPE $22.9**.
-- **HYPE following BTC on the beta path:** BTC would need to reach about **$15,700**, with HYPE near $26.
+- **Both coins falling by the same percentage:** a 64% drop, to about **BTC $16,900 / HYPE $21.5**.
+- **HYPE following BTC on the beta path:** BTC would need to reach about **$14,400**, with HYPE near $24.5.
+
+Full liquidation would need prices to fall further still. Measured against the full thresholds, the worst case above sits at HF 1.72.
 
 ### 11.4 My rules
 
-- **Keep HF at 1.5 or higher in the worst case.** The worst case here is BTC at $33,000 with HYPE crashing to $26.4. Under these assumptions that limits the single loop to borrowing **about 40% of my starting collateral**. That is the position in the example, and it ends at HF 1.51. Borrowing about 76% would be the point where HF hits exactly 1.0 in that stress, which is far too close.
-- **HYPE is the weak link.** It has the lower liquidation threshold and the fatter downside tail. In the worst row of the table, HYPE does most of the damage. If I want more room, I tilt the loop's purchases toward BTC rather than borrowing less.
+- **Keep HF at 1.5 or higher in the worst case.** The worst case here is BTC at $33,000 with HYPE crashing to $26.4. With Hyperliquid's thresholds, that limits the single loop to borrowing **about 43% of my starting collateral**. My example borrows 40% and ends at HF 1.57. Borrowing about 81% would be the point where HF hits exactly 1.0 in that stress, but the borrowing limit stops me well before that ($5,750, or 57.5%, for a 50/50 start).
+- **HYPE is still the weak link, but because of its tail, not its threshold.** Hyperliquid treats HYPE more generously than BTC. The danger is HYPE's history of −65% to −73% drawdowns. In the worst row of the table, HYPE does most of the damage. Tilting the loop's purchases fully toward BTC (buying $4,000 of BTC instead of splitting it) lifts that worst case from HF 1.57 to **1.65**.
 - **Defend by repaying, not by adding collateral.** If HF falls toward **1.6**, I repay part of the USDC loan. Adding more BTC or HYPE as collateral would only add more of the same asset that is already falling.
 - **No second loop near the bottom.** The loop stays a single loop. If I want to buy at **$41,000, $38,000 and $36,000**, I use spare cash and supply it as new collateral. That raises HF instead of lowering it.
-- **Borrowing cost.** USDC borrow rates can jump during market stress. If the loop's interest cost rises above what I expect from holding the position, I unwind part of it.
+- **Borrowing cost.** Hyperliquid's USDC borrow rate depends on how much of the pool is borrowed, and it can jump during market stress. If the loop's interest cost rises above what I expect from holding the position, I unwind part of it.
 
 ---
 
@@ -379,7 +394,9 @@ What it would take to be liquidated with these numbers:
 - AVIV = Price ÷ True Market Mean
 - MVRV-floor bottom = Realised Price × (1 − drift) × historical MVRV low
 - Drawdown bottom = cycle high × (1 − drawdown)
-- Health factor = Σ(collateral value × liquidation threshold) ÷ USDC debt; liquidation when HF < 1
+- Health factor = Σ(collateral value × liquidation threshold) ÷ USDC debt; partial liquidation when HF < 1
+- Hyperliquid thresholds: partial = LTV + ½ × (1 − LTV) → BTC 75%, HYPE 82.5%; full = LTV + ⅔ × (1 − LTV) → BTC ~83.3%, HYPE ~88.3%
+- Borrowing limit = Σ(collateral value × LTV), with LTV of 50% for BTC and 65% for HYPE
 - Single-loop exposure = (starting collateral + loan) ÷ starting collateral
 - Maximum loan for a target HF under stress = X ÷ (target HF − X) × starting collateral, where X = Σ(weight × LT × stressed price ÷ today’s price)
 - HYPE beta path: HYPE price = 59.29 × (BTC price ÷ 46,680)<sup>0.75</sup>
@@ -395,3 +412,4 @@ What it would take to be liquidated with these numbers:
 | 13–14 | Mean Reversion Index and bands | Checkonchain |
 | 6, 9–12, 15–18 | NUPL, AVIV, Floor/Ceiling, 4-Year MA/BPT, CVDD, Adjusted MVRV, Sharpe Ratio, Bull-Bear Cycle, SOPR Ratio | CryptoQuant |
 | 0 | Method summary | My own analysis |
+| Section 11 | Hyperliquid lending parameters (LTV and liquidation thresholds) | Hyperliquid documentation (hyperliquid.gitbook.io) |
