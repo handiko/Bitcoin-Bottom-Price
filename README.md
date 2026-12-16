@@ -210,7 +210,9 @@ These charts do not translate directly into a price. They tell me where we are i
 *Figure 18. SOPR Ratio, now 0.70. The red alert bars fired at about 0.50–0.55 at every major bottom since 2015 and have not fired yet.*
 
 ### Scorecard
+
 (per 11 December 2026)
+
 | Indicator | Current | Bottom-level reading | At a bottom reading? |
 |---|---|---|---|
 | Adjusted MVRV | ~0.02 | ~0.00–0.03 | ✅ Yes |
